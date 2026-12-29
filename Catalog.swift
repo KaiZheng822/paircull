@@ -203,3 +203,8 @@ enum PhotoSort: String, CaseIterable {
     return shots.sorted { reverse ? before($1, $0) : before($0, $1) }
   }
 }
+
+extension PhotoFilter {
+  static let picks: [PhotoFilter] = [.all, .unrated, .skip, .edit, .save, .share]
+  static let pairing: [PhotoFilter] = [.all, .paired, .jpeg, .raw, .duplicate]
+}

@@ -69,3 +69,8 @@ for (order, expected) in [(PhotoSort.name, "2"), (.date, "10"), (.tier, "2"), (.
   }
 }
 print("Grid filters, tier changes and sorting passed")
+precondition(Set(PhotoFilter.picks).intersection(PhotoFilter.pairing) == [.all])
+precondition(
+  samples.filter {
+    PhotoFilter.share.matches($0, ratings[$0.id]) && PhotoFilter.jpeg.matches($0, nil)
+  }.map { $0.id } == ["10"])

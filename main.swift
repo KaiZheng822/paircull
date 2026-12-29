@@ -26,6 +26,8 @@ final class Review: NSObject, NSWindowDelegate {
   let title = NSTextField(labelWithString: "")
   let detail = NSTextField(labelWithString: "")
   let badge = NSTextField(labelWithString: "")
+  var photoControls = [NSView]()
+
   let filter = NSPopUpButton()
   let sort = NSPopUpButton()
   let mode = NSSegmentedControl(
@@ -38,6 +40,8 @@ final class Review: NSObject, NSWindowDelegate {
   var actualNext = false
   var isGrid = true
   var selection: PhotoFilter = .all
+  var pairing: PhotoFilter = .all
+  let clearPairing = NSButton()
   var ordering: PhotoSort = .name
   var reverse = false
   var dates: [String: String]?
@@ -50,8 +54,7 @@ final class Review: NSObject, NSWindowDelegate {
   let archive: URL
   let stateKey: String
   var prefs = Preferences()
-  let status = NSTextField(labelWithString: "")
-  let audit = NSButton()
+
   let output = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/PairCull")
   var picks: [String: Tier]
   var files: [Shot]
@@ -112,9 +115,9 @@ final class Review: NSObject, NSWindowDelegate {
       b.refusesFirstResponder = true
       return b
     }
-    filter.addItems(withTitles: PhotoFilter.allCases.map { $0.rawValue })
+    filter.addItems(withTitles: PhotoFilter.picks.map { $0.rawValue })
     sort.addItems(withTitles: PhotoSort.allCases.map { $0.rawValue })
-    filter.toolTip = "Filter by tier or pairing status"
+    filter.toolTip = "Filter by tier"
     sort.toolTip = "Sort photos"
     mode.target = self
     mode.action = #selector(changeMode)
@@ -127,9 +130,15 @@ final class Review: NSObject, NSWindowDelegate {
     slider.widthAnchor.constraint(equalToConstant: 104).isActive = true
     slider.toolTip = "Thumbnail size"
     direction.toolTip = "Reverse sort order"
+    let fit = button("Fit", "f")
+    let actual = button("100%", "z")
+    let openGrid = button("Open…", "open")
+    let settingsGrid = button("⚙", "settings")
+    settingsGrid.toolTip = "Tier colors and shortcuts"
+
     let top = NSStackView(views: [
       mode, filter, sort, button("↑", "reverse", direction), slider, title, NSView(), badge, detail,
-      button("Fit", "f"), button("100%", "z"),
+      fit, actual, button("", "pair.all", clearPairing), openGrid, settingsGrid,
     ])
     buttons = Tier.allCases.enumerated().map {
       button($0.element.rawValue, "tier" + String($0.offset))
@@ -145,14 +154,6 @@ final class Review: NSObject, NSWindowDelegate {
       row.spacing = 10
       row.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
     }
-    status.font = .systemFont(ofSize: 12, weight: .medium)
-    status.lineBreakMode = .byTruncatingMiddle
-    status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    let tools = NSStackView(views: [
-      button("Open…", "open"), button("RAW folder…", "raw"), button("Rescan", "scan"), status,
-      NSView(), button("Pairing report", "report", audit), button("Tiers & keys…", "settings"),
-    ])
-    tools.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 10, right: 16)
     let stage = NSView()
     grid.review = self
     scroll.documentView = grid
@@ -174,13 +175,14 @@ final class Review: NSObject, NSWindowDelegate {
     stage.addSubview(empty)
     empty.centerXAnchor.constraint(equalTo: stage.centerXAnchor).isActive = true
     empty.centerYAnchor.constraint(equalTo: stage.centerYAnchor).isActive = true
-    let root = NSStackView(views: [top, tools, stage, bottom])
+    let root = NSStackView(views: [top, stage, bottom])
     root.orientation = .vertical
     root.spacing = 0
     root.alignment = .centerX
+    photoControls = [fit, actual]
     root.detachesHiddenViews = false
     window.contentView = root
-    for view in [stage, top, tools] {
+    for view in [stage, top] {
       view.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
     }
     viewer.shortcut = { [weak self] in self?.action($0) ?? false }
@@ -205,7 +207,7 @@ final class Review: NSObject, NSWindowDelegate {
     show()
   }
   @objc func changeFilter() {
-    selection = PhotoFilter.allCases[filter.indexOfSelectedItem]
+    selection = PhotoFilter.picks[filter.indexOfSelectedItem]
     rebuild()
   }
   @objc func changeSort() {
@@ -227,7 +229,7 @@ final class Review: NSObject, NSWindowDelegate {
   }
   func rebuild(fallback: Int = 0) {
     let old = current
-    let matches = all.filter { selection.matches($0, picks[$0.id]) }
+    let matches = all.filter { selection.matches($0, picks[$0.id]) && pairing.matches($0, nil) }
     files = ordering.arrange(matches, picks: picks, dates: dates ?? [:], reverse: reverse)
     index = files.firstIndex { $0.id == old } ?? min(fallback, max(0, files.count - 1))
     show()
@@ -236,31 +238,49 @@ final class Review: NSObject, NSWindowDelegate {
     let shot = files.isEmpty ? nil : files[index]
     title.stringValue =
       shot.map { "\(index+1) / \(files.count)    " + $0.file.lastPathComponent } ?? "0 photos"
-    status.stringValue = (shot.map { $0.status + "    ·    " } ?? "") + catalog.summary
-    status.toolTip = shot?.file.path
-    status.textColor = shot?.status == "Paired" ? .secondaryLabelColor : .systemOrange
-    audit.title = "Report (\(catalog.issues))"
-    filter.selectItem(at: PhotoFilter.allCases.firstIndex(of: selection)!)
+    for control in photoControls { control.isHidden = isGrid }
+
+    if isGrid { title.stringValue = files.isEmpty ? "0 photos" : "\(index+1) / \(files.count)" }
+    title.toolTip = shot.map { $0.status + " · " + $0.file.path }
+    clearPairing.isHidden = pairing == .all
+    clearPairing.title = pairing.rawValue + "  ×"
+    clearPairing.toolTip = "Clear pairing filter"
+    filter.selectItem(at: PhotoFilter.picks.firstIndex(of: selection) ?? 0)
     direction.title = reverse ? "↓" : "↑"
     mode.selectedSegment = isGrid ? 0 : 1
     slider.isHidden = !isGrid
-    badge.stringValue = picks[current]?.rawValue ?? (shot == nil ? "" : "Unrated")
+    badge.stringValue = ""
     badge.textColor = picks[current].map(color) ?? .secondaryLabelColor
     for (i, t) in Tier.allCases.enumerated() {
       let count = all.filter { picks[$0.id] == t }.count
       buttons[i].isHidden = !prefs.active.contains(t)
       buttons[i].isEnabled = !busy && shot != nil && (t == .skip || shot?.source(t) != nil)
-      buttons[i].title = "\(prefs.key(t).uppercased())  \(t.rawValue)  ·  \(count)"
-      buttons[i].bezelColor = picks[current] == t ? color(t) : nil
+      let label = "\(prefs.key(t).uppercased())   \(t.rawValue)   \(count)"
+      let text = NSMutableAttributedString(
+        string: label,
+        attributes: [
+          .foregroundColor: NSColor.labelColor,
+          .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+        ])
+      text.addAttributes(
+        [.foregroundColor: color(t), .font: NSFont.systemFont(ofSize: 13, weight: .semibold)],
+        range: (label as NSString).range(of: t.rawValue))
+      buttons[i].attributedTitle = text
+      buttons[i].toolTip = t.rawValue + " · " + String(count)
+      buttons[i].setAccessibilityLabel(t.rawValue + " " + String(count))
     }
     grid.needsDisplay = true
   }
   func show() {
     refresh()
+    window.contentView?.layoutSubtreeIfNeeded()
     scroll.isHidden = !isGrid
     viewer.isHidden = isGrid
     empty.isHidden = !files.isEmpty
-    empty.stringValue = "No matching photos. Choose All photos to return."
+    empty.stringValue =
+      pairing == .all
+      ? "No matching photos. Choose All photos to return."
+      : "No matches. Clear the pairing filter with ×."
     if isGrid || files.isEmpty {
       token += 1
       queue.cancelAllOperations()
@@ -388,6 +408,9 @@ final class Review: NSObject, NSWindowDelegate {
     }
     guard !busy else { return true }
     switch key {
+    case "pair.all":
+      pairing = .all
+      rebuild()
     case "grid": setGrid(true)
     case "photo": setGrid(false)
     case "reverse":
@@ -486,6 +509,11 @@ final class Commands: NSObject, NSMenuItemValidation {
   @objc func performCommand(_ sender: NSMenuItem) {
     guard let key = sender.representedObject as? String, let review = activeReview, !review.busy
     else { return }
+    if let kind = PhotoFilter.pairing.first(where: { "pair." + $0.rawValue == key }) {
+      review.pairing = kind
+      review.rebuild()
+      return
+    }
     _ = review.action(key)
   }
 
@@ -493,6 +521,13 @@ final class Commands: NSObject, NSMenuItemValidation {
     guard let review = activeReview, !review.busy, NSApp.modalWindow == nil,
       let key = item.representedObject as? String
     else { return false }
+    if let kind = PhotoFilter.pairing.first(where: { "pair." + $0.rawValue == key }) {
+      item.state = kind == review.pairing ? .on : .off
+      let count = review.all.filter { kind.matches($0, nil) }.count
+      let label = kind == .all ? "Any pairing" : (kind == .duplicate ? "Duplicates" : kind.rawValue)
+      item.title = label + "  (\(count))"
+      return true
+    }
     switch key {
     case "s":
       item.title = review.reviewing ? "Show All Photos" : "Review Share Picks"
@@ -574,6 +609,13 @@ let viewMenu = group("View")
 viewMenu.command("Grid", "grid", "g")
 viewMenu.command("Single Photo", "photo", "e")
 viewMenu.divider()
+let pairingMenu = NSMenu(title: "Pairing")
+viewMenu.addItem(withTitle: "Pairing", action: nil, keyEquivalent: "").submenu = pairingMenu
+for kind in PhotoFilter.pairing {
+  pairingMenu.command(kind == .all ? "Any pairing" : kind.rawValue, "pair." + kind.rawValue)
+}
+pairingMenu.divider()
+pairingMenu.command("Pairing Report…", "report")
 viewMenu.command("Previous Photo", "left", "[")
 viewMenu.command("Next Photo", "right", "]")
 viewMenu.command("Review Share Picks", "s")

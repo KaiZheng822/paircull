@@ -30,7 +30,7 @@ final class PhotoGrid: NSView {
   var width: CGFloat = 226
   var columns = 1
   var cell: CGFloat = 226
-  var height: CGFloat { floor(cell * 0.78) + 26 }
+  var height: CGFloat { floor(cell * 0.80) }
   private let cache = NSCache<NSURL, NSImage>()
   private let workers = OperationQueue()
   private var pending = [URL: BlockOperation]()
@@ -109,8 +109,6 @@ final class PhotoGrid: NSView {
       op.cancel()
       pending[url] = nil
     }
-    let style = NSMutableParagraphStyle()
-    style.lineBreakMode = .byTruncatingMiddle
     for i in first..<last {
       let shot = r.files[i]
       let url = shot.file
@@ -131,8 +129,7 @@ final class PhotoGrid: NSView {
         ring.lineWidth = 2
         ring.stroke()
       }
-      let area = NSRect(
-        x: frame.minX + 7, y: frame.minY + 7, width: frame.width - 14, height: frame.height - 35)
+      let area = frame.insetBy(dx: 4, dy: 4)
       if let image = cache.object(forKey: url as NSURL) {
         let scale = min(area.width / image.size.width, area.height / image.size.height)
         let w = image.size.width * scale
@@ -147,20 +144,6 @@ final class PhotoGrid: NSView {
       } else {
         fetch(url)
       }
-      let tier = r.picks[shot.id]
-      let color = tier.map(r.color) ?? NSColor.lightGray
-      let y = frame.maxY - 21
-      (url.lastPathComponent as NSString).draw(
-        in: NSRect(x: frame.minX + 8, y: y, width: max(15, frame.width - 64), height: 17),
-        withAttributes: [
-          .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.white,
-          .paragraphStyle: style,
-        ])
-      ((tier?.rawValue ?? "—") as NSString).draw(
-        at: NSPoint(x: frame.maxX - 45, y: y),
-        withAttributes: [
-          .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: color,
-        ])
     }
   }
   override func mouseDown(with e: NSEvent) {
