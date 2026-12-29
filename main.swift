@@ -330,11 +330,110 @@ final class Review: NSObject, NSWindowDelegate {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
+final class Commands: NSObject, NSMenuItemValidation {
+  @objc func performCommand(_ sender: NSMenuItem) {
+    guard let key = sender.representedObject as? String, let review = activeReview, !review.busy
+    else { return }
+    _ = review.action(key)
+  }
+
+  func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    guard let review = activeReview, !review.busy, NSApp.modalWindow == nil,
+      let key = item.representedObject as? String
+    else { return false }
+    switch key {
+    case "s":
+      item.title = review.reviewing ? "Show All Photos" : "Review Share Picks"
+      return review.reviewing
+        || (review.prefs.active.contains(.share)
+          && review.all.contains { review.picks[$0.id] == .share })
+    case "0": return review.picks[review.current] != nil
+    case "left", "right": return review.files.count > 1
+    default: return true
+    }
+  }
+}
+
+let commands = Commands()
 let menu = NSMenu()
-let item = menu.addItem(withTitle: "PairCull", action: nil, keyEquivalent: "")
-item.submenu = NSMenu()
-item.submenu?.addItem(
-  withTitle: "Quit PairCull", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+func group(_ name: String) -> NSMenu {
+  let entry = menu.addItem(withTitle: name, action: nil, keyEquivalent: "")
+  let sub = NSMenu(title: name)
+  entry.submenu = sub
+  return sub
+}
+
+extension NSMenu {
+  func command(
+    _ title: String, _ action: String, _ key: String = "",
+    _ modifiers: NSEvent.ModifierFlags = .command
+  ) {
+    let entry = addItem(
+      withTitle: title, action: #selector(Commands.performCommand(_:)), keyEquivalent: key)
+    entry.target = commands
+    entry.representedObject = action
+    entry.keyEquivalentModifierMask = modifiers
+  }
+  func native(
+    _ title: String, _ selector: Selector, _ key: String = "",
+    _ modifiers: NSEvent.ModifierFlags = .command
+  ) {
+    addItem(withTitle: title, action: selector, keyEquivalent: key).keyEquivalentModifierMask =
+      modifiers
+  }
+  func divider() { addItem(.separator()) }
+}
+
+let applicationMenu = group("PairCull")
+applicationMenu.native("About PairCull", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+applicationMenu.divider()
+applicationMenu.command("Settings…", "settings", ",")
+applicationMenu.divider()
+applicationMenu.native("Hide PairCull", #selector(NSApplication.hide(_:)), "h")
+applicationMenu.native(
+  "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
+applicationMenu.native("Show All", #selector(NSApplication.unhideAllApplications(_:)))
+applicationMenu.divider()
+applicationMenu.native("Quit PairCull", #selector(NSApplication.terminate(_:)), "q")
+
+let fileMenu = group("File")
+fileMenu.command("Open Folder…", "open", "o")
+fileMenu.command("Choose RAW Folder…", "raw", "o", [.command, .shift])
+fileMenu.command("Rescan Folders", "scan", "r")
+fileMenu.divider()
+fileMenu.command("Pairing Report…", "report", "i")
+fileMenu.command("Prepare Batch…", "prepare", "\r")
+fileMenu.divider()
+fileMenu.native("Close Window", #selector(NSWindow.performClose(_:)), "w")
+
+let editMenu = group("Edit")
+editMenu.native("Undo", Selector(("undo:")), "z")
+editMenu.native("Redo", Selector(("redo:")), "z", [.command, .shift])
+editMenu.divider()
+editMenu.native("Cut", #selector(NSText.cut(_:)), "x")
+editMenu.native("Copy", #selector(NSText.copy(_:)), "c")
+editMenu.native("Paste", #selector(NSText.paste(_:)), "v")
+editMenu.native("Select All", #selector(NSText.selectAll(_:)), "a")
+editMenu.divider()
+editMenu.command("Clear Pick", "0")
+editMenu.command("Tiers & Keys…", "settings")
+
+let viewMenu = group("View")
+viewMenu.command("Previous Photo", "left", "[")
+viewMenu.command("Next Photo", "right", "]")
+viewMenu.command("Review Share Picks", "s")
+viewMenu.divider()
+viewMenu.command("Fit to Window", "f", "0")
+viewMenu.command("Actual Size", "z", "1")
+viewMenu.native(
+  "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
+
+let windowMenu = group("Window")
+windowMenu.native("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
+windowMenu.native("Zoom", #selector(NSWindow.performZoom(_:)))
+windowMenu.divider()
+windowMenu.native("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)))
+app.windowsMenu = windowMenu
 app.mainMenu = menu
 app.activate(ignoringOtherApps: true)
 var activeReview: Review?

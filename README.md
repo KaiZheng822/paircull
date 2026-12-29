@@ -4,14 +4,14 @@
 
 A native Mac app for photographers who shoot RAW + JPEG. Review a shot once and choose whether to keep the camera JPEG, send the RAW to your editor, or skip it.
 
-[Download the macOS preview](https://github.com/KaiZheng822/paircull/releases/tag/v0.1.0) · macOS 13+ · Apple silicon and Intel · MIT
+[Download the macOS preview](https://github.com/KaiZheng822/paircull/releases/tag/v0.1.1) · macOS 13+ · Apple silicon and Intel · MIT
 
 Extract the universal ZIP and drag PairCull into Applications. This early build is ad hoc signed and has no Apple notarization. macOS may block downloaded builds. You can also build it locally.
 
 ## Open a shoot
 
-1. Choose a folder when PairCull launches. It scans subfolders for JPEG and RAW files. Use **Open** to change shoots.
-2. If the RAW files live elsewhere, click **RAW folder** and choose their folder. PairCull scans the entire selected archive, so unrelated RAWs there will also appear as missing JPEGs.
+1. Choose a folder when PairCull launches. It scans subfolders for JPEG and RAW files. Use **File → Open Folder** (⌘O) to change shoots.
+2. If the RAW files live elsewhere, use **File → Choose RAW Folder** (⇧⌘O) and choose their folder. PairCull scans the entire selected archive, so unrelated RAWs there will also appear as missing JPEGs.
 3. Click **Report** to see paths for missing counterparts and duplicate names. Click **Rescan** after connecting a drive or adding files.
 
 PairCull pairs unique filename stems, ignoring case. For example, IMG_0172.JPG pairs with IMG_0172.CR3. It cannot tell whether two files with the same name came from different cameras. Use a separate folder per shoot. Duplicate stems are displayed individually. Actions requiring an unavailable counterpart are disabled.
