@@ -92,6 +92,7 @@ final class Review: NSObject, NSWindowDelegate {
   let output = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/PairCull")
   var picks: [String: Tier]
   var files: [Shot]
+  var pendingPick: String?
   var index = 0
   var reviewing: Bool { selection == .share }
   var busy = false
@@ -262,17 +263,19 @@ final class Review: NSObject, NSWindowDelegate {
           guard let self = self else { return }
           self.dates = result
           self.loadingDates = false
-          if self.ordering == .date { self.rebuild() }
+          if self.ordering == .date { self.rebuild(keepCurrent: true) }
         }
       }
     }
     rebuild()
   }
-  func rebuild(fallback: Int = 0) {
+  func rebuild(keepCurrent: Bool = false) {
     let old = current
-    let matches = all.filter { selection.matches($0, picks[$0.id]) && pairing.matches($0, nil) }
+    let matches = all.filter {
+      (keepCurrent && $0.id == old) || (selection.matches($0, picks[$0.id]) && pairing.matches($0, nil))
+    }
     files = ordering.arrange(matches, picks: picks, dates: dates ?? [:], reverse: reverse)
-    index = files.firstIndex { $0.id == old } ?? min(fallback, max(0, files.count - 1))
+    index = files.firstIndex { $0.id == old } ?? 0
     show()
   }
   func refresh() {
@@ -318,6 +321,16 @@ final class Review: NSObject, NSWindowDelegate {
     grid.needsDisplay = true
   }
   func show() {
+    // Resolve a deferred filter removal or tier reorder around the requested destination.
+    if let previous = pendingPick, previous != current {
+      pendingPick = nil
+      let destination = current
+      files.removeAll { $0.id == previous && !selection.matches($0, picks[$0.id]) }
+      if ordering == .tier {
+        files = ordering.arrange(files, picks: picks, dates: dates ?? [:], reverse: reverse)
+      }
+      index = files.firstIndex { $0.id == destination } ?? 0
+    }
     refresh()
     window.contentView?.layoutSubtreeIfNeeded()
     scroll.isHidden = !isGrid
@@ -496,16 +509,9 @@ final class Review: NSObject, NSWindowDelegate {
       do {
         UserDefaults.standard.set(try JSONEncoder().encode(updated), forKey: stateKey)
         picks = updated
-        if !selection.matches(files[index], choice) {
-          rebuild(fallback: index)
-        } else if ordering == .tier {
-          rebuild()
-        } else if key != "0" && index + 1 < files.count {
-          index += 1
-          show()
-        } else {
-          refresh()
-        }
+        pendingPick = current
+        // Keep the current image, zoom and grid position until the user navigates.
+        refresh()
       } catch { _ = alert("Couldn’t save pick", error.localizedDescription) }
     default: return false
     }

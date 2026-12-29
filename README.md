@@ -4,7 +4,7 @@
 
 A native Mac app for photographers who shoot RAW + JPEG. Review a shot once and choose whether to keep the camera JPEG, send the RAW to your editor, or skip it.
 
-[Download the macOS preview](https://github.com/KaiZheng822/paircull/releases/tag/v0.2.3) · macOS 13+ · Apple silicon and Intel · MIT
+[Download the macOS preview](https://github.com/KaiZheng822/paircull/releases/tag/v0.2.4) · macOS 13+ · Apple silicon and Intel · MIT
 
 Extract the universal ZIP and drag PairCull into Applications. This early build is ad hoc signed and has no Apple notarization. macOS may block downloaded builds. You can also build it locally.
 
@@ -22,7 +22,7 @@ JPEGs are used for paired previews. RAW-only previews depend on macOS camera sup
 
 PairCull opens in Grid. Drag the size slider to change the thumbnail size. Use the arrow keys to move, then double-click a photo or press Space to inspect it. **⌘G** returns to Grid and **⌘E** opens Photo. Both views keep the same selection, filter and sort order.
 
-Use **All photos** to filter by tier or find unrated photos. **View → Pairing** adds a second filter for paired shots, missing RAWs, missing JPEGs or duplicates. Click × to clear it without changing your tier filter. To pick photos for sharing, filter to **Save**, then press **4** on a keeper. It moves from Save to Share and the next saved shot takes its place. A photo belongs to one tier at a time. If a filter becomes empty, choose All photos to continue.
+Use **All photos** to filter by tier or find unrated photos. **View → Pairing** adds a second filter for paired shots, missing RAWs, missing JPEGs or duplicates. Click × to clear it without changing your tier filter. To pick photos for sharing, filter to **Save**, then press **4** on a keeper. The pick changes immediately. The photo stays selected at the same zoom until you navigate. If it no longer matches the filter, it drops out when you leave it or reapply the filter. A photo belongs to one tier at a time. If a filter becomes empty, choose All photos to continue.
 
 Sort by filename, capture date, tier or folder. The arrow reverses the order. Capture date uses EXIF DateTimeOriginal with file modification time as a fallback.
 
