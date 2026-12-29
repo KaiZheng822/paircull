@@ -8,7 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 swiftc -module-cache-path .build/cache Catalog.swift Batch.swift Tests/main.swift -o "$tmp/test"
 "$tmp/test"
 for arch in arm64 x86_64; do
-  swiftc -target "$arch-apple-macosx13.0" -O -module-cache-path .build/cache Catalog.swift Batch.swift Viewer.swift main.swift -o "$tmp/$arch"
+  swiftc -target "$arch-apple-macosx13.0" -O -module-cache-path .build/cache Catalog.swift Batch.swift Viewer.swift Grid.swift main.swift -o "$tmp/$arch"
 done
 app="$tmp/PairCull.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

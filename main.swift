@@ -26,7 +26,24 @@ final class Review: NSObject, NSWindowDelegate {
   let title = NSTextField(labelWithString: "")
   let detail = NSTextField(labelWithString: "")
   let badge = NSTextField(labelWithString: "")
-  let filter = NSButton()
+  let filter = NSPopUpButton()
+  let sort = NSPopUpButton()
+  let mode = NSSegmentedControl(
+    labels: ["Grid", "Photo"], trackingMode: .selectOne, target: nil, action: nil)
+  let slider = NSSlider(value: 226, minValue: 146, maxValue: 420, target: nil, action: nil)
+  let direction = NSButton()
+  let grid = PhotoGrid(frame: .zero)
+  let scroll = NSScrollView()
+  let empty = NSTextField(labelWithString: "")
+  var actualNext = false
+  var isGrid = true
+  var selection: PhotoFilter = .all
+  var ordering: PhotoSort = .name
+  var reverse = false
+  var dates: [String: String]?
+  var loadingDates = false
+  var colors: [NSColor] = [.systemRed, .systemOrange, .systemBlue, .systemGreen]
+  func color(_ tier: Tier) -> NSColor { colors[Tier.allCases.firstIndex(of: tier)!] }
   let catalog: Catalog
   var all: [Shot] { catalog.shots }
   let folder: URL
@@ -39,12 +56,12 @@ final class Review: NSObject, NSWindowDelegate {
   var picks: [String: Tier]
   var files: [Shot]
   var index = 0
-  var reviewing = false
+  var reviewing: Bool { selection == .share }
   var busy = false
   var token = 0
   let queue = OperationQueue()
   var buttons = [NSButton]()
-  var current: String { files[index].id }
+  var current: String { files.isEmpty ? "" : files[index].id }
 
   init(_ src: URL, _ other: URL, _ result: Catalog) throws {
     folder = src
@@ -64,8 +81,14 @@ final class Review: NSObject, NSWindowDelegate {
       prefs = value
     }
     super.init()
+    if let stored = UserDefaults.standard.array(forKey: "outlineRGB") as? [[Double]],
+      stored.count == 4, stored.allSatisfy({ $0.count == 3 })
+    {
+      colors = stored.map { NSColor(srgbRed: $0[0], green: $0[1], blue: $0[2], alpha: 1) }
+    }
+    files = ordering.arrange(all, picks: picks, dates: [:], reverse: false)
     queue.maxConcurrentOperationCount = 1
-    index = all.firstIndex { picks[$0.id] == nil } ?? 0
+    index = files.firstIndex { picks[$0.id] == nil } ?? 0
     window.title = "PairCull  —  " + src.lastPathComponent
     window.delegate = self
     window.appearance = NSAppearance(named: .darkAqua)
@@ -89,9 +112,24 @@ final class Review: NSObject, NSWindowDelegate {
       b.refusesFirstResponder = true
       return b
     }
+    filter.addItems(withTitles: PhotoFilter.allCases.map { $0.rawValue })
+    sort.addItems(withTitles: PhotoSort.allCases.map { $0.rawValue })
+    filter.toolTip = "Filter by tier or pairing status"
+    sort.toolTip = "Sort photos"
+    mode.target = self
+    mode.action = #selector(changeMode)
+    filter.target = self
+    filter.action = #selector(changeFilter)
+    sort.target = self
+    sort.action = #selector(changeSort)
+    slider.target = self
+    slider.action = #selector(changeSize)
+    slider.widthAnchor.constraint(equalToConstant: 104).isActive = true
+    slider.toolTip = "Thumbnail size"
+    direction.toolTip = "Reverse sort order"
     let top = NSStackView(views: [
-      title, NSView(), badge, detail, button("Review Share", "s", filter), button("Fit", "f"),
-      button("100%", "z"),
+      mode, filter, sort, button("↑", "reverse", direction), slider, title, NSView(), badge, detail,
+      button("Fit", "f"), button("100%", "z"),
     ])
     buttons = Tier.allCases.enumerated().map {
       button($0.element.rawValue, "tier" + String($0.offset))
@@ -115,13 +153,34 @@ final class Review: NSObject, NSWindowDelegate {
       NSView(), button("Pairing report", "report", audit), button("Tiers & keys…", "settings"),
     ])
     tools.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 10, right: 16)
-    let root = NSStackView(views: [top, tools, viewer, bottom])
+    let stage = NSView()
+    grid.review = self
+    scroll.documentView = grid
+    scroll.hasVerticalScroller = true
+    scroll.backgroundColor = .black
+    scroll.autohidesScrollers = true
+    for layer in [viewer, scroll] as [NSView] {
+      layer.translatesAutoresizingMaskIntoConstraints = false
+      stage.addSubview(layer)
+      NSLayoutConstraint.activate([
+        layer.leftAnchor.constraint(equalTo: stage.leftAnchor),
+        layer.rightAnchor.constraint(equalTo: stage.rightAnchor),
+        layer.topAnchor.constraint(equalTo: stage.topAnchor),
+        layer.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
+      ])
+    }
+    empty.translatesAutoresizingMaskIntoConstraints = false
+    empty.textColor = .secondaryLabelColor
+    stage.addSubview(empty)
+    empty.centerXAnchor.constraint(equalTo: stage.centerXAnchor).isActive = true
+    empty.centerYAnchor.constraint(equalTo: stage.centerYAnchor).isActive = true
+    let root = NSStackView(views: [top, tools, stage, bottom])
     root.orientation = .vertical
     root.spacing = 0
     root.alignment = .centerX
     root.detachesHiddenViews = false
     window.contentView = root
-    for view in [viewer, top, tools] {
+    for view in [stage, top, tools] {
       view.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
     }
     viewer.shortcut = { [weak self] in self?.action($0) ?? false }
@@ -134,26 +193,84 @@ final class Review: NSObject, NSWindowDelegate {
   }
   func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
   func windowShouldClose(_ sender: NSWindow) -> Bool { !busy }
+  func windowDidResize(_ notification: Notification) { if isGrid { grid.resizeGrid() } }
+  @objc func changeSize() {
+    grid.width = slider.doubleValue
+    grid.reveal(index)
+    window.makeFirstResponder(grid)
+  }
+  @objc func changeMode() { setGrid(mode.selectedSegment == 0) }
+  func setGrid(_ value: Bool) {
+    isGrid = value
+    show()
+  }
+  @objc func changeFilter() {
+    selection = PhotoFilter.allCases[filter.indexOfSelectedItem]
+    rebuild()
+  }
+  @objc func changeSort() {
+    ordering = PhotoSort.allCases[sort.indexOfSelectedItem]
+    if ordering == .date && dates == nil && !loadingDates {
+      loadingDates = true
+      let shots = all
+      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        let result = captureDates(shots)
+        DispatchQueue.main.async { [weak self] in
+          guard let self = self else { return }
+          self.dates = result
+          self.loadingDates = false
+          if self.ordering == .date { self.rebuild() }
+        }
+      }
+    }
+    rebuild()
+  }
+  func rebuild(fallback: Int = 0) {
+    let old = current
+    let matches = all.filter { selection.matches($0, picks[$0.id]) }
+    files = ordering.arrange(matches, picks: picks, dates: dates ?? [:], reverse: reverse)
+    index = files.firstIndex { $0.id == old } ?? min(fallback, max(0, files.count - 1))
+    show()
+  }
   func refresh() {
-    let shot = files[index]
-    title.stringValue = "\(index+1) / \(files.count)    " + shot.file.lastPathComponent
-    status.stringValue = shot.status + "    ·    " + catalog.summary
-    status.toolTip = shot.file.path
-    status.textColor = shot.status == "Paired" ? .secondaryLabelColor : .systemOrange
+    let shot = files.isEmpty ? nil : files[index]
+    title.stringValue =
+      shot.map { "\(index+1) / \(files.count)    " + $0.file.lastPathComponent } ?? "0 photos"
+    status.stringValue = (shot.map { $0.status + "    ·    " } ?? "") + catalog.summary
+    status.toolTip = shot?.file.path
+    status.textColor = shot?.status == "Paired" ? .secondaryLabelColor : .systemOrange
     audit.title = "Report (\(catalog.issues))"
-    filter.isHidden = !prefs.active.contains(.share) && !reviewing
-    badge.stringValue = picks[current]?.rawValue ?? "Unrated"
-    filter.title = reviewing ? "All photos" : "Review Share"
+    filter.selectItem(at: PhotoFilter.allCases.firstIndex(of: selection)!)
+    direction.title = reverse ? "↓" : "↑"
+    mode.selectedSegment = isGrid ? 0 : 1
+    slider.isHidden = !isGrid
+    badge.stringValue = picks[current]?.rawValue ?? (shot == nil ? "" : "Unrated")
+    badge.textColor = picks[current].map(color) ?? .secondaryLabelColor
     for (i, t) in Tier.allCases.enumerated() {
       let count = all.filter { picks[$0.id] == t }.count
       buttons[i].isHidden = !prefs.active.contains(t)
-      buttons[i].isEnabled = !busy && (t == .skip || shot.source(t) != nil)
+      buttons[i].isEnabled = !busy && shot != nil && (t == .skip || shot?.source(t) != nil)
       buttons[i].title = "\(prefs.key(t).uppercased())  \(t.rawValue)  ·  \(count)"
-      buttons[i].bezelColor = picks[current] == t ? .systemTeal : nil
+      buttons[i].bezelColor = picks[current] == t ? color(t) : nil
     }
+    grid.needsDisplay = true
   }
   func show() {
     refresh()
+    scroll.isHidden = !isGrid
+    viewer.isHidden = isGrid
+    empty.isHidden = !files.isEmpty
+    empty.stringValue = "No matching photos. Choose All photos to return."
+    if isGrid || files.isEmpty {
+      token += 1
+      queue.cancelAllOperations()
+      viewer.displayPhoto(nil)
+      detail.stringValue = loadingDates && ordering == .date ? "Reading dates…" : ""
+      window.makeFirstResponder(isGrid ? grid : viewer)
+      grid.reveal(index)
+      return
+    }
+    grid.stop()
     window.makeFirstResponder(viewer)
     token += 1
     let request = token
@@ -166,6 +283,10 @@ final class Review: NSObject, NSWindowDelegate {
       DispatchQueue.main.async {
         guard request == self.token else { return }
         self.viewer.displayPhoto(image)
+        if self.actualNext {
+          self.actualNext = false
+          self.viewer.actual()
+        }
         if image == nil { self.detail.stringValue = "Preview unavailable" }
       }
     }
@@ -176,6 +297,7 @@ final class Review: NSObject, NSWindowDelegate {
     dlg.informativeText =
       "Enable two to four tiers. Disabled picks are preserved and excluded from exports. Use letters or digits except 0, F, S and Z."
     let box = NSView(frame: NSRect(x: 0, y: 0, width: 330, height: 148))
+    var wells = [NSColorWell]()
     var checks = [NSButton]()
     var keys = [NSTextField]()
     for (i, t) in Tier.allCases.enumerated() {
@@ -186,12 +308,22 @@ final class Review: NSObject, NSWindowDelegate {
       check.state = prefs.active.contains(t) ? .on : .off
       let key = NSTextField(string: prefs.key(t))
       let y = CGFloat(3 - i) * 36 + 4
-      check.frame = NSRect(x: 0, y: y, width: 230, height: 26)
-      key.frame = NSRect(x: 244, y: y, width: 64, height: 26)
+      check.frame = NSRect(x: 0, y: y, width: 192, height: 26)
+      key.frame = NSRect(x: 205, y: y, width: 52, height: 26)
+      let well = NSColorWell(frame: NSRect(x: 270, y: y, width: 56, height: 26))
+      well.color = color(t)
+      well.toolTip = t.rawValue + " outline"
+      wells.append(well)
+      box.addSubview(well)
       box.addSubview(check)
       box.addSubview(key)
       checks.append(check)
       keys.append(key)
+    }
+    defer {
+      for well in wells { well.deactivate() }
+      NSColorPanel.shared.orderOut(nil)
+      window.makeFirstResponder(isGrid ? grid : viewer)
     }
     dlg.accessoryView = box
     dlg.addButton(withTitle: "Apply")
@@ -210,6 +342,14 @@ final class Review: NSObject, NSWindowDelegate {
       do {
         try value.validate()
         UserDefaults.standard.set(try JSONEncoder().encode(value), forKey: "tiers")
+        colors =
+          answer == .alertFirstButtonReturn
+          ? wells.map { ($0.color.usingColorSpace(.sRGB) ?? .gray).withAlphaComponent(1) }
+          : [.systemRed, .systemOrange, .systemBlue, .systemGreen]
+        let rgb = colors.compactMap { $0.usingColorSpace(.sRGB) }.map {
+          [Double($0.redComponent), Double($0.greenComponent), Double($0.blueComponent)]
+        }
+        UserDefaults.standard.set(rgb, forKey: "outlineRGB")
         prefs = value
         if reviewing && !prefs.active.contains(.share) { _ = action("s") }
         refresh()
@@ -248,27 +388,35 @@ final class Review: NSObject, NSWindowDelegate {
     }
     guard !busy else { return true }
     switch key {
+    case "grid": setGrid(true)
+    case "photo": setGrid(false)
+    case "reverse":
+      reverse.toggle()
+      rebuild()
+    case "g" where input == "g": setGrid(!isGrid)
     case "settings": configure()
     case "report": report()
     case "open": if let url = choose("Open shoot") { loadShoot(url, url) }
     case "raw": if let url = choose("Choose RAW archive") { loadShoot(folder, url) }
     case "scan": loadShoot(folder, archive)
     case "left", "right":
+      guard !files.isEmpty else { return true }
       index = (index + (key == "left" ? -1 : 1) + files.count) % files.count
       show()
     case "s":
-      guard reviewing || prefs.active.contains(.share) else { return true }
-      let list = reviewing ? all : all.filter { picks[$0.id] == .share }
-      guard !list.isEmpty else { return true }
-      let old = files[index]
-      reviewing.toggle()
-      files = list
-      index = list.firstIndex(where: { $0.id == old.id }) ?? 0
-      show()
-    case "f": viewer.reset()
-    case "z": viewer.actual()
+      selection = reviewing ? .all : .share
+      rebuild()
+    case "f": if isGrid { setGrid(false) } else { viewer.reset() }
+    case "z":
+      if isGrid {
+        setGrid(false)
+        actualNext = true
+      } else {
+        viewer.actual()
+      }
     case "prepare": finish()
     case "0", "tier0", "tier1", "tier2", "tier3":
+      guard !files.isEmpty else { return true }
       var updated = picks
       let choice: Tier? = key == "0" ? nil : Tier.allCases[Int(key.suffix(1))!]
       if let t = choice, t != .skip && files[index].source(t) == nil {
@@ -279,7 +427,11 @@ final class Review: NSObject, NSWindowDelegate {
       do {
         UserDefaults.standard.set(try JSONEncoder().encode(updated), forKey: stateKey)
         picks = updated
-        if key != "0" && index + 1 < files.count {
+        if !selection.matches(files[index], choice) {
+          rebuild(fallback: index)
+        } else if ordering == .tier {
+          rebuild()
+        } else if key != "0" && index + 1 < files.count {
           index += 1
           show()
         } else {
@@ -322,7 +474,7 @@ final class Review: NSObject, NSWindowDelegate {
         case .success(let message): _ = alert("Batch ready", message)
         case .failure(let error): _ = alert("Batch incomplete", error.localizedDescription)
         }
-        self.window.makeFirstResponder(self.viewer)
+        self.window.makeFirstResponder(self.isGrid ? self.grid : self.viewer)
       }
     }
   }
@@ -419,6 +571,9 @@ editMenu.command("Clear Pick", "0")
 editMenu.command("Tiers & Keys…", "settings")
 
 let viewMenu = group("View")
+viewMenu.command("Grid", "grid", "g")
+viewMenu.command("Single Photo", "photo", "e")
+viewMenu.divider()
 viewMenu.command("Previous Photo", "left", "[")
 viewMenu.command("Next Photo", "right", "]")
 viewMenu.command("Review Share Picks", "s")

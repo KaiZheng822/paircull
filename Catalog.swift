@@ -150,3 +150,56 @@ struct Catalog {
     report = notes.sorted().joined(separator: "\n")
   }
 }
+
+enum PhotoFilter: String, CaseIterable {
+  case all = "All photos"
+  case unrated = "Unrated"
+  case skip = "Skip"
+  case edit = "Edit"
+  case save = "Save"
+  case share = "Share"
+  case paired = "Paired"
+  case jpeg = "Missing RAW"
+  case raw = "Missing JPEG"
+  case duplicate = "Duplicate stem"
+
+  func matches(_ shot: Shot, _ pick: Tier?) -> Bool {
+    switch self {
+    case .all: return true
+    case .unrated: return pick == nil
+    case .skip, .edit, .save, .share: return pick?.rawValue == rawValue
+    default: return shot.status == rawValue
+    }
+  }
+}
+
+enum PhotoSort: String, CaseIterable {
+  case name = "Filename"
+  case date = "Capture date"
+  case tier = "Tier"
+  case folder = "Folder"
+  func arrange(_ shots: [Shot], picks: [String: Tier], dates: [String: String], reverse: Bool)
+    -> [Shot]
+  {
+    func before(_ a: Shot, _ b: Shot) -> Bool {
+      switch self {
+      case .date:
+        let x = dates[a.id] ?? ""
+        let y = dates[b.id] ?? ""
+        if x != y { return x < y }
+      case .tier:
+        let x = picks[a.id].flatMap { Tier.allCases.firstIndex(of: $0) } ?? -1
+        let y = picks[b.id].flatMap { Tier.allCases.firstIndex(of: $0) } ?? -1
+        if x != y { return x < y }
+      case .folder:
+        let x = a.file.deletingLastPathComponent().path
+        let y = b.file.deletingLastPathComponent().path
+        if x != y { return x.localizedStandardCompare(y) == .orderedAscending }
+      case .name: break
+      }
+      let c = a.file.lastPathComponent.localizedStandardCompare(b.file.lastPathComponent)
+      return c == .orderedSame ? a.id < b.id : c == .orderedAscending
+    }
+    return shots.sorted { reverse ? before($1, $0) : before($0, $1) }
+  }
+}

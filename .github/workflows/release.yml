@@ -1,13 +1,13 @@
 name: Build Mac preview
 on:
   push:
-    tags: ['v0.1.1']
+    tags: ['v0.2.0']
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   mac:
-    if: github.ref == 'refs/tags/v0.1.1'
+    if: github.ref == 'refs/tags/v0.2.0'
     runs-on: macos-15
     timeout-minutes: 12
     steps:
@@ -20,8 +20,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd .build/release
-          zip=PairCull-0.1.1-macOS-universal.zip
+          zip=PairCull-0.2.0-macOS-universal.zip
           shasum -a 256 "$zip" > SHA256SUMS.txt
-          gh release create v0.1.1 "$zip" SHA256SUMS.txt --verify-tag --prerelease \
-            --title 'PairCull 0.1.1 · Mac preview' \
-            --notes 'Adds native File, Edit, View and Window menus. Use Command-O for a shoot or Shift-Command-O for a separate RAW archive. For macOS 13+ on Apple silicon and Intel. Extract the ZIP and drag PairCull into Applications. This preview is ad hoc signed and has no Apple notarization. macOS may block downloaded builds. Source build instructions are in the README.'
+          gh release create v0.2.0 "$zip" SHA256SUMS.txt --verify-tag --prerelease \
+            --title 'PairCull 0.2.0 · Mac preview' \
+            --notes 'Adds a resizable photo grid, live tier and pairing filters, reversible sorting and custom tier outline colors. Use Command-G for Grid and Command-E for Photo. Filter by Save and press 4 to promote a pick to Share. For macOS 13+ on Apple silicon and Intel. Extract the ZIP and drag PairCull into Applications. This preview is ad hoc signed and has no Apple notarization. macOS may block downloaded builds. Source build instructions are in the README.'
