@@ -1,0 +1,17 @@
+*
+!/.gitignore
+!/Batch.swift
+!/Viewer.swift
+!/main.swift
+!/build.sh
+!/README.md
+!/LICENSE
+!/Tests/
+!/Tests/main.swift
+!/Icon.png
+!/PackIcon.swift
+!/release.sh
+!/Catalog.swift
+!/.github/
+!/.github/workflows/
+!/.github/workflows/release.yml

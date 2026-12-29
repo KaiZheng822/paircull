@@ -1,0 +1,371 @@
+import AppKit
+
+func alert(_ title: String, _ message: String, confirm: Bool = false) -> Bool {
+  let dialog = NSAlert()
+  dialog.messageText = title
+  dialog.informativeText = message
+  dialog.addButton(withTitle: confirm ? "Continue" : "OK")
+  if confirm { dialog.addButton(withTitle: "Cancel") }
+  return dialog.runModal() == .alertFirstButtonReturn
+}
+
+func choose(_ title: String) -> URL? {
+  let panel = NSOpenPanel()
+  panel.canChooseDirectories = true
+  panel.canChooseFiles = false
+  panel.prompt = title
+  guard panel.runModal() == .OK, let folder = panel.url else { return nil }
+  return folder
+}
+
+final class Review: NSObject, NSWindowDelegate {
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 1150, height: 760),
+    styleMask: [.titled, .resizable, .closable, .miniaturizable], backing: .buffered, defer: false)
+  let viewer = Viewer(frame: .zero)
+  let title = NSTextField(labelWithString: "")
+  let detail = NSTextField(labelWithString: "")
+  let badge = NSTextField(labelWithString: "")
+  let filter = NSButton()
+  let catalog: Catalog
+  var all: [Shot] { catalog.shots }
+  let folder: URL
+  let archive: URL
+  let stateKey: String
+  var prefs = Preferences()
+  let status = NSTextField(labelWithString: "")
+  let audit = NSButton()
+  let output = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/PairCull")
+  var picks: [String: Tier]
+  var files: [Shot]
+  var index = 0
+  var reviewing = false
+  var busy = false
+  var token = 0
+  let queue = OperationQueue()
+  var buttons = [NSButton]()
+  var current: String { files[index].id }
+
+  init(_ src: URL, _ other: URL, _ result: Catalog) throws {
+    folder = src
+    archive = other
+    catalog = result
+    files = result.shots
+    let state = src.appendingPathComponent(".paircull.json")
+    stateKey = "picks:" + src.resolvingSymlinksInPath().path
+    let data =
+      try UserDefaults.standard.data(forKey: stateKey)
+      ?? (fm.fileExists(atPath: state.path) ? Data(contentsOf: state) : Data("{}".utf8))
+    picks = try JSONDecoder().decode([String: Tier].self, from: data)
+    if let data = UserDefaults.standard.data(forKey: "tiers"),
+      let value = try? JSONDecoder().decode(Preferences.self, from: data),
+      (try? value.validate()) != nil
+    {
+      prefs = value
+    }
+    super.init()
+    queue.maxConcurrentOperationCount = 1
+    index = all.firstIndex { picks[$0.id] == nil } ?? 0
+    window.title = "PairCull  —  " + src.lastPathComponent
+    window.delegate = self
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.minSize = NSSize(width: 940, height: 480)
+    if let screen = NSScreen.main?.visibleFrame {
+      window.setContentSize(
+        NSSize(width: min(1150, screen.width - 40), height: min(760, screen.height - 80)))
+    }
+    title.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+    title.lineBreakMode = .byTruncatingMiddle
+    title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    detail.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    detail.textColor = .secondaryLabelColor
+    badge.textColor = .systemMint
+    func button(_ label: String, _ key: String, _ b: NSButton = NSButton()) -> NSButton {
+      b.title = label
+      b.bezelStyle = .rounded
+      b.identifier = NSUserInterfaceItemIdentifier(key)
+      b.target = self
+      b.action = #selector(tap(_:))
+      b.refusesFirstResponder = true
+      return b
+    }
+    let top = NSStackView(views: [
+      title, NSView(), badge, detail, button("Review Share", "s", filter), button("Fit", "f"),
+      button("100%", "z"),
+    ])
+    buttons = Tier.allCases.enumerated().map {
+      button($0.element.rawValue, "tier" + String($0.offset))
+    }
+    let export = button("Prepare batch", "prepare")
+    export.bezelColor = .systemTeal
+    let bottom = NSStackView(
+      views: [button("←", "left"), button("→", "right")] + buttons + [
+        button("0  Clear", "0"), export,
+      ])
+    for row in [top, bottom] {
+      row.orientation = .horizontal
+      row.spacing = 10
+      row.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
+    }
+    status.font = .systemFont(ofSize: 12, weight: .medium)
+    status.lineBreakMode = .byTruncatingMiddle
+    status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let tools = NSStackView(views: [
+      button("Open…", "open"), button("RAW folder…", "raw"), button("Rescan", "scan"), status,
+      NSView(), button("Pairing report", "report", audit), button("Tiers & keys…", "settings"),
+    ])
+    tools.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 10, right: 16)
+    let root = NSStackView(views: [top, tools, viewer, bottom])
+    root.orientation = .vertical
+    root.spacing = 0
+    root.alignment = .centerX
+    root.detachesHiddenViews = false
+    window.contentView = root
+    for view in [viewer, top, tools] {
+      view.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+    }
+    viewer.shortcut = { [weak self] in self?.action($0) ?? false }
+    viewer.status = { [weak self] text in
+      if self?.detail.stringValue != text { self?.detail.stringValue = text }
+    }
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+    show()
+  }
+  func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
+  func windowShouldClose(_ sender: NSWindow) -> Bool { !busy }
+  func refresh() {
+    let shot = files[index]
+    title.stringValue = "\(index+1) / \(files.count)    " + shot.file.lastPathComponent
+    status.stringValue = shot.status + "    ·    " + catalog.summary
+    status.toolTip = shot.file.path
+    status.textColor = shot.status == "Paired" ? .secondaryLabelColor : .systemOrange
+    audit.title = "Report (\(catalog.issues))"
+    filter.isHidden = !prefs.active.contains(.share) && !reviewing
+    badge.stringValue = picks[current]?.rawValue ?? "Unrated"
+    filter.title = reviewing ? "All photos" : "Review Share"
+    for (i, t) in Tier.allCases.enumerated() {
+      let count = all.filter { picks[$0.id] == t }.count
+      buttons[i].isHidden = !prefs.active.contains(t)
+      buttons[i].isEnabled = !busy && (t == .skip || shot.source(t) != nil)
+      buttons[i].title = "\(prefs.key(t).uppercased())  \(t.rawValue)  ·  \(count)"
+      buttons[i].bezelColor = picks[current] == t ? .systemTeal : nil
+    }
+  }
+  func show() {
+    refresh()
+    window.makeFirstResponder(viewer)
+    token += 1
+    let request = token
+    let url = files[index].file
+    queue.cancelAllOperations()
+    viewer.displayPhoto(nil)
+    detail.stringValue = "Loading…"
+    queue.addOperation {
+      let image = decode(url)
+      DispatchQueue.main.async {
+        guard request == self.token else { return }
+        self.viewer.displayPhoto(image)
+        if image == nil { self.detail.stringValue = "Preview unavailable" }
+      }
+    }
+  }
+  func configure() {
+    let dlg = NSAlert()
+    dlg.messageText = "Tiers & keys"
+    dlg.informativeText =
+      "Enable two to four tiers. Disabled picks are preserved and excluded from exports. Use letters or digits except 0, F, S and Z."
+    let box = NSView(frame: NSRect(x: 0, y: 0, width: 330, height: 148))
+    var checks = [NSButton]()
+    var keys = [NSTextField]()
+    for (i, t) in Tier.allCases.enumerated() {
+      let check = NSButton(
+        checkboxWithTitle: t.rawValue
+          + (t == .skip ? "    No copy" : t == .edit ? "    RAW" : "    JPEG"), target: nil,
+        action: nil)
+      check.state = prefs.active.contains(t) ? .on : .off
+      let key = NSTextField(string: prefs.key(t))
+      let y = CGFloat(3 - i) * 36 + 4
+      check.frame = NSRect(x: 0, y: y, width: 230, height: 26)
+      key.frame = NSRect(x: 244, y: y, width: 64, height: 26)
+      box.addSubview(check)
+      box.addSubview(key)
+      checks.append(check)
+      keys.append(key)
+    }
+    dlg.accessoryView = box
+    dlg.addButton(withTitle: "Apply")
+    dlg.addButton(withTitle: "Cancel")
+    dlg.addButton(withTitle: "Defaults")
+    while true {
+      let answer = dlg.runModal()
+      if answer == .alertSecondButtonReturn { return }
+      var value = Preferences()
+      if answer == .alertFirstButtonReturn {
+        value.active = Tier.allCases.enumerated().compactMap {
+          checks[$0.offset].state == .on ? $0.element : nil
+        }
+        value.keys = keys.map { $0.stringValue.trimmingCharacters(in: .whitespaces).lowercased() }
+      }
+      do {
+        try value.validate()
+        UserDefaults.standard.set(try JSONEncoder().encode(value), forKey: "tiers")
+        prefs = value
+        if reviewing && !prefs.active.contains(.share) { _ = action("s") }
+        refresh()
+        return
+      } catch { dlg.informativeText = error.localizedDescription }
+    }
+  }
+  func report() {
+    let dlg = NSAlert()
+    dlg.messageText = "Pairing report"
+    dlg.informativeText =
+      catalog.summary + "\nDuplicates are shown separately. PairCull never guesses a match."
+    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 560, height: 290))
+    let text = NSTextView(frame: scroll.bounds)
+    text.isEditable = false
+    text.isSelectable = true
+    text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+    text.string = catalog.issues == 0 ? "All filenames paired." : catalog.report
+    scroll.hasVerticalScroller = true
+    scroll.documentView = text
+    dlg.accessoryView = scroll
+    dlg.addButton(withTitle: "Done")
+    dlg.runModal()
+  }
+  @objc func tap(_ sender: NSButton) { _ = action(sender.identifier!.rawValue) }
+  func action(_ input: String) -> Bool {
+    var key = input
+    if input.count == 1 && input != "0" {
+      if let i = Tier.allCases.firstIndex(where: {
+        prefs.active.contains($0) && prefs.key($0) == input.lowercased()
+      }) {
+        key = "tier" + String(i)
+      } else if Int(input) != nil {
+        return false
+      }
+    }
+    guard !busy else { return true }
+    switch key {
+    case "settings": configure()
+    case "report": report()
+    case "open": if let url = choose("Open shoot") { loadShoot(url, url) }
+    case "raw": if let url = choose("Choose RAW archive") { loadShoot(folder, url) }
+    case "scan": loadShoot(folder, archive)
+    case "left", "right":
+      index = (index + (key == "left" ? -1 : 1) + files.count) % files.count
+      show()
+    case "s":
+      guard reviewing || prefs.active.contains(.share) else { return true }
+      let list = reviewing ? all : all.filter { picks[$0.id] == .share }
+      guard !list.isEmpty else { return true }
+      let old = files[index]
+      reviewing.toggle()
+      files = list
+      index = list.firstIndex(where: { $0.id == old.id }) ?? 0
+      show()
+    case "f": viewer.reset()
+    case "z": viewer.actual()
+    case "prepare": finish()
+    case "0", "tier0", "tier1", "tier2", "tier3":
+      var updated = picks
+      let choice: Tier? = key == "0" ? nil : Tier.allCases[Int(key.suffix(1))!]
+      if let t = choice, t != .skip && files[index].source(t) == nil {
+        NSSound.beep()
+        return true
+      }
+      updated[current] = choice
+      do {
+        UserDefaults.standard.set(try JSONEncoder().encode(updated), forKey: stateKey)
+        picks = updated
+        if key != "0" && index + 1 < files.count {
+          index += 1
+          show()
+        } else {
+          refresh()
+        }
+      } catch { _ = alert("Couldn’t save pick", error.localizedDescription) }
+    default: return false
+    }
+    return true
+  }
+  func finish() {
+    if fm.fileExists(atPath: output.path)
+      && !alert(
+        "Prepare a fresh batch?",
+        "The current Desktop/PairCull folder will be renamed to PairCull previous with a unique suffix. Its contents will be preserved.",
+        confirm: true)
+    {
+      return
+    }
+    busy = true
+    badge.stringValue = "Verifying copies…"
+    let snapshot = picks
+    let enabled = prefs.active
+    let source = folder
+    let other = archive
+    let dest = output
+    let before = all
+    DispatchQueue.global(qos: .userInitiated).async {
+      let result = Result {
+        let fresh = try Catalog(source, other, output: dest)
+        guard fresh.shots.map({ [$0.jpeg, $0.raw] }) == before.map({ [$0.jpeg, $0.raw] }) else {
+          throw BatchError("Folder contents changed. Rescan before exporting.")
+        }
+        return try prepare(fresh.shots, picks: snapshot, tiers: enabled, output: dest)
+      }
+      DispatchQueue.main.async {
+        self.busy = false
+        self.refresh()
+        switch result {
+        case .success(let message): _ = alert("Batch ready", message)
+        case .failure(let error): _ = alert("Batch incomplete", error.localizedDescription)
+        }
+        self.window.makeFirstResponder(self.viewer)
+      }
+    }
+  }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let menu = NSMenu()
+let item = menu.addItem(withTitle: "PairCull", action: nil, keyEquivalent: "")
+item.submenu = NSMenu()
+item.submenu?.addItem(
+  withTitle: "Quit PairCull", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+app.mainMenu = menu
+app.activate(ignoringOtherApps: true)
+var activeReview: Review?
+func loadShoot(_ src: URL, _ raw: URL) {
+  activeReview?.busy = true
+  activeReview?.badge.stringValue = "Scanning…"
+  let dest = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/PairCull")
+  DispatchQueue.global(qos: .userInitiated).async {
+    let result = Result { try Catalog(src, raw, output: dest) }
+    DispatchQueue.main.async {
+      let old = activeReview
+      do {
+        let review = try Review(src, raw, result.get())
+        old?.window.delegate = nil
+        old?.window.orderOut(nil)
+        activeReview = review
+      } catch {
+        old?.busy = false
+        old?.refresh()
+        _ = alert("Cannot open shoot", error.localizedDescription)
+        if old == nil { start() }
+      }
+    }
+  }
+}
+func start() {
+  guard let src = choose("Open RAW + JPEG folder") else {
+    app.terminate(nil)
+    return
+  }
+  loadShoot(src, src)
+}
+DispatchQueue.main.async { start() }
+app.run()
