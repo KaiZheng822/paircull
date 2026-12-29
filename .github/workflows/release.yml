@@ -1,13 +1,13 @@
 name: Build Mac preview
 on:
   push:
-    tags: ['v0.2.1']
+    tags: ['v0.2.2']
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   mac:
-    if: github.ref == 'refs/tags/v0.2.1'
+    if: github.ref == 'refs/tags/v0.2.2'
     runs-on: macos-15
     timeout-minutes: 12
     steps:
@@ -20,8 +20,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd .build/release
-          zip=PairCull-0.2.1-macOS-universal.zip
+          zip=PairCull-0.2.2-macOS-universal.zip
           shasum -a 256 "$zip" > SHA256SUMS.txt
-          gh release create v0.2.1 "$zip" SHA256SUMS.txt --verify-tag --prerelease \
-            --title 'PairCull 0.2.1 · Mac preview' \
-            --notes 'Removes filenames and tier labels beneath thumbnails. Colored outlines match the tier names in the bottom bar. View → Pairing lets you combine file status with tier filters. The white ring shows the current selection. Use Command-G for Grid and Command-E for Photo. Filter by Save and press 4 to promote a pick to Share. For macOS 13+ on Apple silicon and Intel. Extract the ZIP and drag PairCull into Applications. This preview is ad hoc signed and has no Apple notarization. macOS may block downloaded builds. Source build instructions are in the README.'
+          gh release create v0.2.2 "$zip" SHA256SUMS.txt --verify-tag --prerelease \
+            --title 'PairCull 0.2.2 · Mac preview' \
+            --notes 'In Photo view the current tier and Prepare Batch use the macOS accent color. Colored outlines match the tier names in the bottom bar. View → Pairing lets you combine file status with tier filters. The white ring shows the current selection. Use Command-G for Grid and Command-E for Photo. Filter by Save and press 4 to promote a pick to Share. For macOS 13+ on Apple silicon and Intel. Extract the ZIP and drag PairCull into Applications. This preview is ad hoc signed and has no Apple notarization. macOS may block downloaded builds. Source build instructions are in the README.'

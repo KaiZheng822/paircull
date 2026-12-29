@@ -18,6 +18,41 @@ func choose(_ title: String) -> URL? {
   return folder
 }
 
+// Draw the batch action and current pick identically, including unavailable RAW picks.
+final class AccentButton: NSButton {
+  var filled = false { didSet { needsDisplay = true } }
+  override func draw(_ dirtyRect: NSRect) {
+    guard filled else {
+      super.draw(dirtyRect)
+      return
+    }
+    let accent = NSColor.controlAccentColor
+    let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: 6, yRadius: 6)
+    accent.setFill()
+    shape.fill()
+    if isHighlighted {
+      NSColor.black.withAlphaComponent(0.14).setFill()
+      shape.fill()
+    }
+    let rgb = accent.usingColorSpace(.sRGB) ?? .black
+    func linear(_ x: CGFloat) -> CGFloat {
+      x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+    }
+    let brightness =
+      0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722
+      * linear(rgb.blueComponent)
+    let foreground: NSColor = brightness > 0.179 ? .black : .white
+    let caption = NSAttributedString(
+      string: attributedTitle.string,
+      attributes: [
+        .foregroundColor: foreground,
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
+      ])
+    let size = caption.size()
+    caption.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+  }
+}
+
 final class Review: NSObject, NSWindowDelegate {
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 1150, height: 760),
@@ -105,7 +140,7 @@ final class Review: NSObject, NSWindowDelegate {
     title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     detail.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     detail.textColor = .secondaryLabelColor
-    badge.textColor = .systemMint
+    badge.textColor = .secondaryLabelColor
     func button(_ label: String, _ key: String, _ b: NSButton = NSButton()) -> NSButton {
       b.title = label
       b.bezelStyle = .rounded
@@ -141,10 +176,11 @@ final class Review: NSObject, NSWindowDelegate {
       fit, actual, button("", "pair.all", clearPairing), openGrid, settingsGrid,
     ])
     buttons = Tier.allCases.enumerated().map {
-      button($0.element.rawValue, "tier" + String($0.offset))
+      button($0.element.rawValue, "tier" + String($0.offset), AccentButton())
     }
-    let export = button("Prepare batch", "prepare")
-    export.bezelColor = .systemTeal
+    let export = AccentButton()
+    _ = button("Prepare batch", "prepare", export)
+    export.filled = true
     let bottom = NSStackView(
       views: [button("←", "left"), button("→", "right")] + buttons + [
         button("0  Clear", "0"), export,
@@ -189,9 +225,15 @@ final class Review: NSObject, NSWindowDelegate {
     viewer.status = { [weak self] text in
       if self?.detail.stringValue != text { self?.detail.stringValue = text }
     }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(updateAccent), name: NSColor.systemColorsDidChangeNotification,
+      object: nil)
     window.center()
     window.makeKeyAndOrderFront(nil)
     show()
+  }
+  @objc func updateAccent() {
+    window.contentView?.display()
   }
   func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
   func windowShouldClose(_ sender: NSWindow) -> Bool { !busy }
@@ -250,7 +292,9 @@ final class Review: NSObject, NSWindowDelegate {
     mode.selectedSegment = isGrid ? 0 : 1
     slider.isHidden = !isGrid
     badge.stringValue = ""
-    badge.textColor = picks[current].map(color) ?? .secondaryLabelColor
+    if !isGrid, let pick = picks[current], !prefs.active.contains(pick) {
+      badge.stringValue = pick.rawValue + " (disabled)"
+    }
     for (i, t) in Tier.allCases.enumerated() {
       let count = all.filter { picks[$0.id] == t }.count
       buttons[i].isHidden = !prefs.active.contains(t)
@@ -265,9 +309,12 @@ final class Review: NSObject, NSWindowDelegate {
       text.addAttributes(
         [.foregroundColor: color(t), .font: NSFont.systemFont(ofSize: 13, weight: .semibold)],
         range: (label as NSString).range(of: t.rawValue))
+      let selected = !isGrid && picks[current] == t
+      (buttons[i] as? AccentButton)?.filled = selected
       buttons[i].attributedTitle = text
       buttons[i].toolTip = t.rawValue + " · " + String(count)
-      buttons[i].setAccessibilityLabel(t.rawValue + " " + String(count))
+      buttons[i].setAccessibilityLabel(
+        t.rawValue + " " + String(count) + (selected ? ", selected" : ""))
     }
     grid.needsDisplay = true
   }

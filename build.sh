@@ -19,7 +19,7 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>PairCull</string>
 <key>CFBundleExecutable</key><string>PairCull</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.1</string>
+<key>CFBundleShortVersionString</key><string>0.2.2</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

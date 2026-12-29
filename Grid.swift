@@ -115,7 +115,8 @@ final class PhotoGrid: NSView {
       let frame = box(i).insetBy(dx: 6, dy: 6)
       let selected = i == r.index
       let path = NSBezierPath(roundedRect: frame, xRadius: 5, yRadius: 5)
-      (selected ? NSColor.systemTeal.withAlphaComponent(0.24) : NSColor(white: 0.13, alpha: 1))
+      (selected
+        ? NSColor.controlAccentColor.withAlphaComponent(0.24) : NSColor(white: 0.13, alpha: 1))
         .setFill()
       path.fill()
       if let t = r.picks[shot.id] {

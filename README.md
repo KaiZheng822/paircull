@@ -4,7 +4,7 @@
 
 A native Mac app for photographers who shoot RAW + JPEG. Review a shot once and choose whether to keep the camera JPEG, send the RAW to your editor, or skip it.
 
-[Download the macOS preview](https://github.com/KaiZheng822/paircull/releases/tag/v0.2.1) · macOS 13+ · Apple silicon and Intel · MIT
+[Download the macOS preview](https://github.com/KaiZheng822/paircull/releases/tag/v0.2.2) · macOS 13+ · Apple silicon and Intel · MIT
 
 Extract the universal ZIP and drag PairCull into Applications. This early build is ad hoc signed and has no Apple notarization. macOS may block downloaded builds. You can also build it locally.
 
@@ -26,7 +26,7 @@ Use **All photos** to filter by tier or find unrated photos. **View → Pairing*
 
 Sort by filename, capture date, tier or folder. The arrow reverses the order. Capture date uses EXIF DateTimeOriginal with file modification time as a fallback.
 
-Choose **Edit → Tiers & Keys** or press **⌘,** to change the outline colors. The defaults are red for Skip, orange for Edit, blue for Save and green for Share. The bottom bar shows each tier name in its outline color. Thumbnails have no captions. The thin white outer ring marks the current selection. Unrated photos have no tier outline.
+Choose **Edit → Tiers & Keys** or press **⌘,** to change the outline colors. The defaults are red for Skip, orange for Edit, blue for Save and green for Share. In Grid, tier names match their outlines. In Photo, the selected tier and Prepare Batch use your macOS accent color. Thumbnails have no captions. The thin white outer ring marks the current selection. Unrated photos have no tier outline.
 
 ## Review
 
