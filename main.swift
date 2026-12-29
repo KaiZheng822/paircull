@@ -18,23 +18,22 @@ func choose(_ title: String) -> URL? {
   return folder
 }
 
-// Draw the batch action and current pick identically, including unavailable RAW picks.
+// A nil fill restores the normal button and its colored label.
 final class AccentButton: NSButton {
-  var filled = false { didSet { needsDisplay = true } }
+  var fillColor: NSColor? { didSet { needsDisplay = true } }
   override func draw(_ dirtyRect: NSRect) {
-    guard filled else {
+    guard let fillColor = fillColor else {
       super.draw(dirtyRect)
       return
     }
-    let accent = NSColor.controlAccentColor
     let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: 6, yRadius: 6)
-    accent.setFill()
+    fillColor.setFill()
     shape.fill()
     if isHighlighted {
       NSColor.black.withAlphaComponent(0.14).setFill()
       shape.fill()
     }
-    let rgb = accent.usingColorSpace(.sRGB) ?? .black
+    let rgb = fillColor.usingColorSpace(.sRGB) ?? .black
     func linear(_ x: CGFloat) -> CGFloat {
       x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
     }
@@ -180,7 +179,7 @@ final class Review: NSObject, NSWindowDelegate {
     }
     let export = AccentButton()
     _ = button("Prepare batch", "prepare", export)
-    export.filled = true
+    export.fillColor = .controlAccentColor
     let bottom = NSStackView(
       views: [button("←", "left"), button("→", "right")] + buttons + [
         button("0  Clear", "0"), export,
@@ -310,7 +309,7 @@ final class Review: NSObject, NSWindowDelegate {
         [.foregroundColor: color(t), .font: NSFont.systemFont(ofSize: 13, weight: .semibold)],
         range: (label as NSString).range(of: t.rawValue))
       let selected = !isGrid && picks[current] == t
-      (buttons[i] as? AccentButton)?.filled = selected
+      (buttons[i] as? AccentButton)?.fillColor = selected ? color(t) : nil
       buttons[i].attributedTitle = text
       buttons[i].toolTip = t.rawValue + " · " + String(count)
       buttons[i].setAccessibilityLabel(
