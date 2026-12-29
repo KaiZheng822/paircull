@@ -18,37 +18,45 @@ func choose(_ title: String) -> URL? {
   return folder
 }
 
-// A nil fill restores the normal button and its colored label.
+// Use the same visible bezel and text metrics for both states.
 final class AccentButton: NSButton {
   var fillColor: NSColor? { didSet { needsDisplay = true } }
+
+  override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+  override var intrinsicContentSize: NSSize {
+    NSSize(width: ceil(attributedTitle.size().width) + 22, height: 20)
+  }
+
   override func draw(_ dirtyRect: NSRect) {
-    guard let fillColor = fillColor else {
-      super.draw(dirtyRect)
-      return
+    let bezel = bounds
+    let shape = NSBezierPath(roundedRect: bezel, xRadius: 5, yRadius: 5)
+    let caption = NSMutableAttributedString(attributedString: attributedTitle)
+    let range = NSRange(location: 0, length: caption.length)
+    if let fill = fillColor {
+      fill.setFill()
+      let rgb = fill.usingColorSpace(.sRGB) ?? .black
+      func linear(_ x: CGFloat) -> CGFloat {
+        x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+      }
+      let brightness =
+        0.2126 * linear(rgb.redComponent)
+        + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+      caption.addAttribute(
+        .foregroundColor, value: brightness > 0.179 ? NSColor.black : NSColor.white, range: range)
+    } else {
+      NSColor(white: isEnabled ? 0.23 : 0.18, alpha: 1).setFill()
+      if !isEnabled {
+        caption.addAttribute(
+          .foregroundColor, value: NSColor.disabledControlTextColor, range: range)
+      }
     }
-    let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: 6, yRadius: 6)
-    fillColor.setFill()
     shape.fill()
     if isHighlighted {
       NSColor.black.withAlphaComponent(0.14).setFill()
       shape.fill()
     }
-    let rgb = fillColor.usingColorSpace(.sRGB) ?? .black
-    func linear(_ x: CGFloat) -> CGFloat {
-      x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
-    }
-    let brightness =
-      0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722
-      * linear(rgb.blueComponent)
-    let foreground: NSColor = brightness > 0.179 ? .black : .white
-    let caption = NSAttributedString(
-      string: attributedTitle.string,
-      attributes: [
-        .foregroundColor: foreground,
-        .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
-      ])
     let size = caption.size()
-    caption.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+    caption.draw(at: NSPoint(x: bezel.midX - size.width / 2, y: bezel.midY - size.height / 2))
   }
 }
 
@@ -178,9 +186,17 @@ final class Review: NSObject, NSWindowDelegate {
     buttons = Tier.allCases.enumerated().map {
       button($0.element.rawValue, "tier" + String($0.offset), AccentButton())
     }
+    // Reserve all count digits so moving a pick from 10 to 9 never shifts the row.
+    let tierWidth = 108 + CGFloat(max(0, String(all.count).count - 2)) * 9
+    for tierButton in buttons {
+      tierButton.widthAnchor.constraint(equalToConstant: tierWidth).isActive = true
+    }
     let export = AccentButton()
     _ = button("Prepare batch", "prepare", export)
     export.fillColor = .controlAccentColor
+    for control in buttons + [export] {
+      control.heightAnchor.constraint(equalToConstant: 20).isActive = true
+    }
     let bottom = NSStackView(
       views: [button("←", "left"), button("→", "right")] + buttons + [
         button("0  Clear", "0"), export,
@@ -272,7 +288,8 @@ final class Review: NSObject, NSWindowDelegate {
   func rebuild(keepCurrent: Bool = false) {
     let old = current
     let matches = all.filter {
-      (keepCurrent && $0.id == old) || (selection.matches($0, picks[$0.id]) && pairing.matches($0, nil))
+      (keepCurrent && $0.id == old)
+        || (selection.matches($0, picks[$0.id]) && pairing.matches($0, nil))
     }
     files = ordering.arrange(matches, picks: picks, dates: dates ?? [:], reverse: reverse)
     index = files.firstIndex { $0.id == old } ?? 0
